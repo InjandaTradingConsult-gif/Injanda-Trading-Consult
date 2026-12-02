@@ -1,623 +1,429 @@
 /* =====================================================================
-   Injanda Trading — back office (Admin)
-   Loaded after app.js. Uses its helpers: DB, persist(), find(), tracked(),
-   stockMove(), me(), isAdmin(), cfg(), esc(), baht(), uid(), sha(), findUser(),
-   imgTag(), isKey(), toast(), renderChrome(), route(), signOut(), catName(), supabase.
-   app.js calls: enterAdmin(), exitAdmin(), adShow(section), AD.sec, STATUS.
-
-   Sections: Dashboard · Products · Inventory · Orders · Customers
-             Banners · Vouchers · Settings
+   Injanda Trading — admin panel
+   Loaded after app.js and reuses its helpers (DB, persist, stockMove, toast…).
+   Default admin login: user 123 / password 123 — change it in Settings.
    ===================================================================== */
 
 const STATUS = { new: 'New', confirmed: 'Confirmed', shipped: 'Shipped', done: 'Completed', cancelled: 'Cancelled' };
-const AD = { sec: 'dash', q: '', cat: 'all', f: '', oq: '', ost: '', iq: '', iF: '' };
-const SECS = [
-  ['dash', 'Dashboard'], ['products', 'Products'], ['inventory', 'Inventory'], ['orders', 'Orders'],
-  ['customers', 'Customers'], ['banners', 'Banners'], ['vouchers', 'Vouchers'], ['settings', 'Settings'],
-];
-const ICONS = {
-  dash: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
-  products: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
-  inventory: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
-  orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
-  customers: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
-  banners: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 15 5-4 4 3 3-2 6 4"/>',
-  vouchers: '<path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/>',
-  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
-  exit: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h12"/>',
-  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
-  download: '<path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/>',
+
+const AI = {
+  dash:    '<rect x="3" y="3" width="7.5" height="9" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="5" rx="1.6"/><rect x="13.5" y="11" width="7.5" height="10" rx="1.6"/><rect x="3" y="15" width="7.5" height="6" rx="1.6"/>',
+  orders:  '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9.5 8h5M9.5 12h5"/>',
+  box:     '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  users:   '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a5.5 5.5 0 0 1 5.5 5.5"/>',
+  image:   '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/>',
+  tag:     '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  plus:    '<path d="M12 5v14M5 12h14"/>',
+  edit:    '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  trash:   '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>',
+  eye:     '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  out:     '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h8"/>',
+  logout:  '<path d="M9 4H5v16h4M15 8l4 4-4 4M19 12H9"/>',
+  search:  '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
+  x:       '<path d="M6 6l12 12M18 6 6 18"/>',
+  up:      '<path d="M6 14l6-6 6 6"/>',
+  down:    '<path d="M6 10l6 6 6-6"/>',
 };
-const adIc = (k, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ''}</svg>`;
-const fmtDate = d => { try { return new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
-const opts = (list, val) => list.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(n)}</option>`).join('');
-const catOpts = (val, all) => opts((all ? [['all', 'All categories']] : []).concat(CATEGORIES.slice(1).map(c => [c.id, c.name])), val);
-const me_ = () => (me() ? me().user || me().name : 'admin');
-const initials = n => String(n || 'A').trim().split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
-const empty = (t, s = '') => `<div class="empty"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div>`;
-const kpi = (label, val, sub, tone = '') => `<div class="kpi ${tone}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
-const lowLevel = () => +cfg().lowStock || 10;
-const stockState = p => (!tracked(p) ? 'untracked' : p.stock <= 0 ? 'out' : p.stock <= lowLevel() ? 'low' : 'ok');
-const STATE_LABEL = { ok: 'In stock', low: 'Low', out: 'Out', untracked: 'Not tracked' };
-const statePill = p => (p.kind === 'service' ? '<span class="sp sp-service">Service</span>' : `<span class="sp sp-${stockState(p)}">${STATE_LABEL[stockState(p)]}</span>`);
+const aIco = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${AI[k] || ''}</svg>`;
 
-/* CSV download (UTF-8 with BOM so Excel shows Thai text correctly) */
-function exportCSV(name, rows) {
-  const csv = rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const SECS = [
+  ['dash', 'Dashboard', 'dash', 'Sales and stock at a glance'],
+  ['orders', 'Orders', 'orders', 'Orders and quote requests'],
+  ['products', 'Products & stock', 'box', 'Catalogue, prices and inventory'],
+  ['users', 'Customers', 'users', 'Registered customer accounts'],
+  ['banners', 'Banners', 'image', 'Home page slides and tiles'],
+  ['vouchers', 'Vouchers', 'tag', 'Discount codes for checkout'],
+  ['settings', 'Settings', 'sliders', 'Store details, shipping and security'],
+];
+const AD = { sec: 'dash' };
+let PENDING = null;
 
-/* ---------- Enter / leave ---------- */
-function enterAdmin() {
-  if (!isAdmin()) return;
-  const a = $('#admin'); a.hidden = false; a.style.display = ''; document.body.style.overflow = 'hidden'; adShow(AD.sec);
-}
-function exitAdmin() {
-  const a = $('#admin'); a.hidden = true; a.style.display = 'none'; a.innerHTML = ''; document.body.style.overflow = '';
-  $('#adlg').classList.remove('on'); route(true);
-}
+/* ---------- Small helpers ---------- */
+const empty = t => `<div class="empty-a">${aIco('box')}<p>${t}</p></div>`;
+const thumb = p => `<span class="th">${imgTag(p.img, '', false)}</span>`;
+const fmtDate = t => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+const lowStock = p => tracked(p) && p.stock <= (cfg().lowStock || 10);
+const ordersOf = id => DB.orders.filter(o => o.uid === id).length;
+const initials = n => String(n || 'A').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const catOpts = sel => CATEGORIES.slice(1).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+const stOpts = sel => Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(v)}</option>`).join('');
+const dlgClose = () => $('#adlg').classList.remove('on');
+const parseSpec = t => Object.fromEntries(String(t || '').split('\n').map(l => { const i = l.indexOf(':'); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : null; }).filter(x => x && x[0]));
+const orderTotal = o => (o.type === 'quote' || o.status === 'cancelled') ? 0 : (+o.total || 0);
 
-/* ---------- Shell ---------- */
-function adShow(sec) {
-  if (!isAdmin()) return;
-  const keep = AD.sec === sec ? ($('#adBody')?.scrollTop || 0) : 0;   // keep scroll position on live refresh
-  AD.sec = sec;
-  const title = Object.fromEntries(SECS)[sec] || 'Dashboard', u = me() || {}, c = cfg();
-  const badge = {
-    orders: DB.orders.filter(o => o.status === 'new').length,
-    inventory: DB.products.filter(p => ['low', 'out'].includes(stockState(p))).length,
-  };
-  $('#admin').innerHTML = `
-    <aside class="ad-side">
-      <div class="ad-brand"><span class="ad-mark">${esc(String(c.storeName || 'I').charAt(0).toUpperCase())}</span>
-        <div><b>${esc(c.storeName || 'Injanda')}</b><small>Back office</small></div></div>
-      <nav class="ad-nav" aria-label="Back office">
-        ${SECS.map(([k, n]) => `<button class="${k === sec ? 'on' : ''}" data-ad="go" data-id="${k}" ${k === sec ? 'aria-current="page"' : ''}>${adIc(k)}<span>${n}</span>${badge[k] ? `<em>${badge[k]}</em>` : ''}</button>`).join('')}
-      </nav>
-      <div class="ad-me"><span class="ad-av">${esc(initials(u.name))}</span>
-        <div><b>${esc(u.name || 'Administrator')}</b><small>Signed in as ${esc(u.user || '')}</small></div></div>
-    </aside>
-    <main class="ad-main">
-      <header class="ad-top">
-        <div><p class="ad-crumb">Back office</p><h1>${title}</h1></div>
-        <div class="ad-top-r">
-          <span class="ad-date">${new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
-          <button class="btn ghost sm" data-ad="exit">${adIc('exit')}<span>View shop</span></button>
-          <button class="btn ghost sm" data-ad="logout">${adIc('logout')}<span>Log out</span></button>
-        </div>
-      </header>
-      <div class="ad-body" id="adBody">${VIEWS[sec]()}</div>
-    </main>`;
-  if (keep) $('#adBody').scrollTop = keep;
-  (AFTER[sec] || (() => {}))();
+function photoData(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(1, 800 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read that image')); };
+    img.src = url;
+  });
 }
 
-/* ---------- Dialog helpers ---------- */
-const dlg = html => { $('#adlgBox').innerHTML = html; $('#adlg').classList.add('on'); };
-const closeDlg = () => $('#adlg').classList.remove('on');
-const shell = (title, body, foot) => `<form id="dlgForm" class="dlg"><header class="dlg-h"><h3>${title}</h3><button type="button" class="x" data-ad="close" aria-label="Close">✕</button></header><div class="dlg-b">${body}</div><footer class="dlg-f">${foot}</footer></form>`;
-const cancelBtn = '<button type="button" class="btn ghost" data-ad="close">Cancel</button>';
-
-/* ===================================================================
-   DASHBOARD
-   =================================================================== */
-function vDash() {
-  const low = lowLevel(), ps = DB.products, os = DB.orders;
-  const lows = ps.filter(p => ['low', 'out'].includes(stockState(p))).sort((a, b) => a.stock - b.stock);
-  const live = os.filter(o => o.status !== 'cancelled');
-  const rev = live.reduce((a, o) => a + (+o.total || 0), 0), nw = os.filter(o => o.status === 'new').length;
-  const quotes = os.filter(o => o.type === 'quote' && o.status === 'new').length;
-  const recent = [...os].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 6);
-  const cats = CATEGORIES.slice(1).map(c => [c.name, ps.filter(p => p.cat === c.id).length]), mx = Math.max(1, ...cats.map(c => c[1]));
-  const byStatus = Object.entries(STATUS).map(([k, n]) => [n, os.filter(o => o.status === k).length]), mxs = Math.max(1, ...byStatus.map(s => s[1]));
-  return `
-  <section class="kpis">
-    ${kpi('Order value', baht(rev), 'Excluding cancelled')}
-    ${kpi('New orders', nw, quotes ? `${quotes} quote request${quotes > 1 ? 's' : ''}` : `${os.length} in total`, nw ? 'accent' : '')}
-    ${kpi('Low or out of stock', lows.length, `Level ≤ ${low} units`, lows.some(p => stockState(p) === 'out') ? 'warn' : '')}
-    ${kpi('Products', ps.length, `${ps.filter(p => p.hidden).length} hidden from the shop`)}
-    ${kpi('Customers', DB.users.filter(u => u.role !== 'admin').length, 'Registered accounts')}
-  </section>
-  <section class="grid2">
-    <div class="panel"><header class="ph"><h2>Recent orders</h2><button class="btn ghost sm" data-ad="go" data-id="orders">View all</button></header>
-      ${recent.length ? `<ul class="rows">${recent.map(o => `<li><button class="rlink" data-ad="oview" data-id="${esc(o.ref)}"><b>${esc(o.ref)}</b><small>${esc(o.customer?.name || '')} · ${fmtDate(o.date)}</small></button><span class="pill ${o.status}">${STATUS[o.status] || o.status}</span><b class="amt">${o.total ? baht(o.total) : 'Quote'}</b></li>`).join('')}</ul>` : empty('No orders yet', 'Orders from the shop appear here.')}
-    </div>
-    <div class="panel"><header class="ph"><h2>Stock alerts</h2><button class="btn ghost sm" data-ad="go" data-id="inventory">Open inventory</button></header>
-      ${lows.length ? `<ul class="rows">${lows.slice(0, 8).map(p => `<li><div class="rtxt"><b>${esc(p.name)}</b><small>${esc(p.sku)}</small></div><span class="sp sp-${stockState(p)}">${STATE_LABEL[stockState(p)]}</span><b class="amt ${p.stock <= 0 ? 'neg' : ''}">${p.stock}</b><button class="btn sm" data-ad="pstock" data-id="${esc(p.id)}">Add stock</button></li>`).join('')}</ul>` : empty('Stock is healthy', `Every tracked item is above ${low} units.`)}
-    </div>
-  </section>
-  <section class="grid2">
-    <div class="panel"><header class="ph"><h2>Orders by status</h2></header>
-      ${byStatus.map(([n, c]) => `<div class="hbar"><span>${n}</span><div><i style="width:${c / mxs * 100}%"></i></div><b>${c}</b></div>`).join('')}</div>
-    <div class="panel"><header class="ph"><h2>Products by category</h2></header>
-      ${cats.map(([n, c]) => `<div class="hbar"><span>${esc(n)}</span><div><i style="width:${c / mx * 100}%"></i></div><b>${c}</b></div>`).join('')}</div>
-  </section>`;
+/* ---------- Dialog ---------- */
+function dlg(title, body, foot = '') {
+  $('#adlgBox').innerHTML = `<div class="dlg-h"><h3>${title}</h3><button class="x" data-close aria-label="Close">${aIco('x')}</button></div><div class="dlg-b">${body}</div>${foot ? `<div class="dlg-f">${foot}</div>` : ''}`;
+  $('#adlg').classList.add('on');
+}
+function confirmDo(title, msg, fn, label = 'Delete') {
+  PENDING = fn;
+  dlg(title, `<p class="muted">${msg}</p>`, `<button class="btn ghost" data-close>Cancel</button><button class="btn red" data-go>${label}</button>`);
 }
 
-/* ===================================================================
-   PRODUCTS
-   =================================================================== */
-function prodRows() {
-  const q = AD.q.trim().toLowerCase();
-  const l = DB.products.filter(p => (AD.cat === 'all' || p.cat === AD.cat) && (!q || `${p.name} ${p.sku}`.toLowerCase().includes(q))
-    && (!AD.f || (AD.f === 'low' && stockState(p) === 'low') || (AD.f === 'out' && stockState(p) === 'out')
-      || (AD.f === 'hidden' && p.hidden) || (AD.f === 'untracked' && p.kind === 'part' && !tracked(p))));
-  if (!l.length) return `<tr><td colspan="7">${empty('No products found', 'Change the filters, or click “Add product”.')}</td></tr>`;
-  return l.map(p => `<tr>
-      <td class="th">${imgTag(p.img, p.name)}</td>
-      <td><b>${esc(p.name)}</b><small>${esc(p.sku)} · ${p.kind === 'service' ? 'Service' : 'Product'}</small></td>
-      <td>${esc(catName(p.cat))}</td>
-      <td class="num">${+p.price > 0 ? baht(p.price) + (p.old > p.price ? `<small><s>${baht(p.old)}</s></small>` : '') : '<span class="muted">Quote</span>'}</td>
-      <td>${p.kind === 'service' ? '<span class="muted">—</span>' : tracked(p) ? `<b>${p.stock}</b> ${statePill(p)}` : '<span class="muted">Not tracked</span>'}</td>
-      <td><label class="sw"><input type="checkbox" data-vis="${esc(p.id)}" ${p.hidden ? '' : 'checked'} aria-label="Show in shop"><i></i></label></td>
-      <td class="acts">${p.kind === 'part' ? `<button class="btn ghost sm" data-ad="pstock" data-id="${esc(p.id)}">Stock</button>` : ''}<button class="btn ghost sm" data-ad="pedit" data-id="${esc(p.id)}">Edit</button><button class="btn ghost sm danger" data-ad="pdel" data-id="${esc(p.id)}">Delete</button></td>
-    </tr>`).join('');
-}
-function vProducts() {
-  return `<div class="toolbar">
-      <label class="ad-search">${adIc('search')}<input id="adQ" placeholder="Search name or SKU" value="${esc(AD.q)}"></label>
-      <select id="adCat" aria-label="Category">${catOpts(AD.cat, true)}</select>
-      <select id="adF" aria-label="Stock level">${opts([['', 'All items'], ['low', 'Low stock'], ['out', 'Out of stock'], ['untracked', 'Stock not tracked'], ['hidden', 'Hidden from shop']], AD.f)}</select>
-      <span class="grow"></span>
-      <button class="btn ghost danger" data-ad="pall">Delete all</button>
-      <button class="btn" data-ad="padd">${adIc('plus')}<span>Add product</span></button>
-    </div>
-    <div class="card tbl-wrap"><table class="tbl prod"><thead><tr><th></th><th>Product</th><th>Category</th><th class="num">Price</th><th>Stock</th><th>Shown</th><th></th></tr></thead><tbody id="adTb">${prodRows()}</tbody></table></div>`;
-}
-
-/* ---------- Image picker (paste / drop / choose file / URL) ---------- */
-const PK = { val: '', blob: null };
-function pkHTML(v) {
-  PK.val = v || ''; PK.blob = null;
-  return `<div class="pk" id="pk">
-    <div class="pk-prev" id="pkPrev">${v ? imgTag(v, '', false) : ''}<span class="pk-hint">Paste (Ctrl+V), drop, or choose a file</span></div>
-    <div class="pk-in">
-      <div class="pk-btns"><button type="button" class="btn ghost sm" data-ad="pkfile">Choose file…</button><button type="button" class="btn ghost sm danger" data-ad="pkclear">Remove photo</button></div>
-      <input class="ad-in" id="pkUrl" placeholder="Or paste an image link (https://…)" value="${esc(v && !isKey(v) ? v : '')}">
-      <input type="file" id="pkFile" accept="image/*" hidden>
-      <small class="muted">Resized to max 1200 px and uploaded to Supabase Storage.</small>
-    </div></div>`;
-}
-const pkPrev = h => { $('#pkPrev').innerHTML = (h || '') + '<span class="pk-hint">Paste (Ctrl+V), drop, or choose a file</span>'; };
-async function pkLoad(file) {
-  if (!file || !/^image\//.test(file.type)) return toast('Please choose an image file');
-  try {
-    const bmp = await createImageBitmap(file), s = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
-    const w = Math.round(bmp.width * s), h = Math.round(bmp.height * s);
-    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
-    x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, w, h);
-    PK.blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88)); PK.val = '';
-    if ($('#pkUrl')) $('#pkUrl').value = '';
-    pkPrev(`<img src="${URL.createObjectURL(PK.blob)}" alt="">`);
-  } catch { toast('Could not read that image'); }
-}
-const blobToData = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
-async function pkResolve() {
-  if (!PK.blob) return PK.val;
-  const name = `${uid('img')}.jpg`;
-  try {
-    const { error } = await supabase.storage.from('product-images').upload(name, PK.blob, { contentType: 'image/jpeg', upsert: false });
-    if (error) throw error;
-    return supabase.storage.from('product-images').getPublicUrl(name).data.publicUrl;
-  } catch (e) {
-    console.warn('Storage upload failed, keeping the photo inside the record', e);
-    toast('Storage upload failed — photo saved inside the record instead');
-    return blobToData(PK.blob);
-  }
-}
-
-/* ---------- Add / edit product ---------- */
-function prodDialog(id) {
+/* ---------- Products ---------- */
+function openProduct(id) {
   const p = id ? find(id) : null;
-  const d = p || { cat: CATEGORIES[1].id, kind: 'part', name: '', sku: '', price: 0, old: 0, stock: null, unit: '', desc: '', spec: {}, img: '', hidden: false };
-  dlg(shell(p ? 'Edit product' : 'Add product', `<div class="fgrid">
-      <label class="full">Name<input class="ad-in" name="name" required value="${esc(d.name)}"></label>
-      <label>SKU<input class="ad-in" name="sku" value="${esc(p ? d.sku : '')}" placeholder="Created automatically"></label>
-      <label>Category<select class="ad-in" name="cat">${catOpts(d.cat)}</select></label>
-      <label>Type<select class="ad-in" name="kind">${opts([['part', 'Product / part'], ['service', 'Service']], d.kind)}</select></label>
-      <label>Stock <small>Leave blank to not track</small><input class="ad-in" name="stock" type="number" min="0" step="1" value="${tracked(d) ? d.stock : ''}" placeholder="Not tracked"></label>
-      <label>Price ฿ <small>0 = request a quote</small><input class="ad-in" name="price" type="number" min="0" step="any" value="${+d.price || 0}"></label>
-      <label>Old price ฿ <small>Shows a discount</small><input class="ad-in" name="old" type="number" min="0" step="any" value="${+d.old || 0}"></label>
-      <label>Unit label<input class="ad-in" name="unit" value="${esc(d.unit)}" placeholder="e.g. per piece"></label>
-      <label class="full">Description<textarea class="ad-in" name="desc" rows="4">${esc(d.desc)}</textarea></label>
-      <label class="full">Specifications <small>One per line: Name: value</small><textarea class="ad-in" name="spec" rows="4">${esc(Object.entries(d.spec || {}).map(([k, v]) => `${k}: ${v}`).join('\n'))}</textarea></label>
-      <div class="full"><span class="lbl">Photo</span>${pkHTML(d.img)}</div>
-      <label class="check full"><input type="checkbox" name="hidden" ${d.hidden ? 'checked' : ''}> Hide from the shop</label>
-    </div><p class="err" id="dErr"></p>`,
-    `${cancelBtn}<button class="btn" id="dSave">Save product</button>`));
-  $('#dlgForm').onsubmit = async e => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target)), btn = $('#dSave');
-    btn.disabled = true; btn.textContent = 'Saving…'; $('#dErr').textContent = '';
-    try {
-      const img = await pkResolve(), spec = {};
-      f.spec.split('\n').forEach(l => { const i = l.indexOf(':'); if (i > 0 && l.slice(i + 1).trim()) spec[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
-      const raw = String(f.stock).trim(), ns = f.kind === 'part' && raw !== '' ? Math.max(0, Math.floor(+raw || 0)) : null;
-      const o = p || { id: uid('p'), log: [], v: 2 };
-      Object.assign(o, { name: f.name.trim(), cat: f.cat, kind: f.kind, price: Math.max(0, +f.price || 0), old: Math.max(0, +f.old || 0), unit: f.unit.trim(), desc: f.desc.trim(), spec, img, hidden: !!f.hidden, v: 2 });
-      o.sku = (f.sku || '').trim() || String(o.id).toUpperCase();
-      const prev = p && tracked(p) ? +p.stock : null;
-      if (ns === null) o.stock = null;
-      else if (prev === null) { o.stock = 0; if (ns > 0) stockMove(o, ns, p ? 'Stock tracking started' : 'Opening stock', me_()); }
-      else if (ns !== prev) stockMove(o, ns - prev, 'Edited in product form', me_());
-      if (!p) DB.products.unshift(o);
-      persist(); closeDlg(); toast(p ? 'Product saved' : 'Product added'); adShow('products');
-    } catch (x) { $('#dErr').textContent = x.message || 'Could not save'; btn.disabled = false; btn.textContent = 'Save product'; }
-  };
+  const s = p || { cat: 'kites', kind: 'part', name: '', sku: '', price: 0, old: 0, unit: '', stock: null, img: '', desc: '', spec: {}, hidden: false };
+  const spec = Object.entries(s.spec || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+  dlg(p ? 'Edit product' : 'New product', `<form class="fgrid" id="fProd" data-form="product" data-id="${esc(id || '')}">
+    <label class="full">Product name<input class="in" name="name" required value="${esc(s.name)}"></label>
+    <label>SKU<input class="in" name="sku" value="${esc(s.sku)}" placeholder="Auto-generated"></label>
+    <label>Category<select class="in" name="cat">${catOpts(s.cat)}</select></label>
+    <label>Type<select class="in" name="kind"><option value="part" ${s.kind !== 'service' ? 'selected' : ''}>Product / part</option><option value="service" ${s.kind === 'service' ? 'selected' : ''}>Service</option></select></label>
+    <label>Price (฿)<small>0 = request a quote</small><input class="in" name="price" type="number" min="0" step="1" value="${s.price || ''}"></label>
+    <label>Old price (฿)<small>shows discount</small><input class="in" name="old" type="number" min="0" step="1" value="${s.old || ''}"></label>
+    <label>Unit<input class="in" name="unit" placeholder="e.g. per set" value="${esc(s.unit)}"></label>
+    <label>Stock<small>blank = not tracked</small><input class="in" name="stock" type="number" min="0" value="${s.stock ?? ''}"></label>
+    <label class="full">Image key or URL<input class="in" name="img" value="${esc(s.img)}"></label>
+    <label class="full">Or upload a photo<input class="in" name="photo" type="file" accept="image/*"></label>
+    <label class="full">Description<textarea class="in" name="desc" rows="3">${esc(s.desc)}</textarea></label>
+    <label class="full">Specifications<small>one per line — Name: value</small><textarea class="in" name="spec" rows="4">${esc(spec)}</textarea></label>
+    <label class="swrow full"><span class="sw"><input type="checkbox" name="hidden" value="1" ${s.hidden ? 'checked' : ''}><i></i></span><span>Hide from the shop</span></label>
+  </form>`, `<button class="btn ghost" data-close>Cancel</button><button class="btn" form="fProd">Save product</button>`);
 }
-
-/* ---------- Stock dialog (receive / remove / set count + history) ---------- */
-function stockDialog(id) {
+async function saveProduct(d, id) {
+  const p = id ? find(id) : null;
+  let img = (d.img || '').trim();
+  if (d.photo && d.photo.size) img = await photoData(d.photo);
+  const kind = d.kind === 'service' ? 'service' : 'part';
+  const data = {
+    ...(p || {}), v: 2, id: p ? p.id : uid('p'), cat: d.cat, kind, name: d.name.trim(),
+    sku: (d.sku || '').trim().toUpperCase() || ('P' + Date.now().toString(36).slice(-5).toUpperCase()),
+    price: Math.max(0, +d.price || 0), old: Math.max(0, +d.old || 0), unit: (d.unit || '').trim(),
+    img: img || 'set', desc: d.desc || '', spec: parseSpec(d.spec), hidden: d.hidden === '1',
+    stock: kind === 'part' && d.stock !== '' ? Math.max(0, Math.trunc(+d.stock) || 0) : null,
+  };
+  if (p) Object.assign(p, data); else DB.products.push(data);
+  persist(); dlgClose(); toast('Product saved'); adShow('products');
+}
+function openStock(id) {
   const p = find(id); if (!p) return;
-  const hist = (p.log || []).map(l => `<li><span>${fmtDate(l.t)}${l.n ? ' · ' + esc(l.n) : ''}${l.by ? ' · ' + esc(l.by) : ''}</span><b class="${l.d >= 0 ? 'pos' : 'neg'}">${l.d > 0 ? '+' : ''}${l.d} → ${l.to}</b></li>`).join('');
-  dlg(shell('Stock · ' + esc(p.name), `<div class="stock-now"><div><span>On hand</span><b>${tracked(p) ? p.stock : '—'}</b></div>
-      <div><span>Status</span>${tracked(p) ? `<span class="sp sp-${stockState(p)}">${STATE_LABEL[stockState(p)]}</span>` : '<span class="sp sp-untracked">Not tracked yet</span>'}</div>
-      <div><span>Low-stock level</span><b>${lowLevel()}</b></div></div>
-    <div class="fgrid">
-      <label>Action<select class="ad-in" name="mode"><option value="add">Receive stock (add)</option><option value="sub">Remove stock</option><option value="set">Set exact count</option></select></label>
-      <label>Quantity<input class="ad-in" name="qty" type="number" min="0" step="1" required value="1"></label>
-      <label class="full">Note<input class="ad-in" name="note" placeholder="e.g. Supplier delivery, damaged, stock count"></label>
-    </div>
-    <div class="chips">${[1, 5, 10, 50, 100].map(n => `<button type="button" data-ad="chip" data-id="${n}">+${n}</button>`).join('')}</div>
-    <p class="err" id="dErr"></p>
-    <h4 class="sub-h">History</h4><ul class="hist">${hist || '<li class="muted">No movements yet.</li>'}</ul>`,
-    `${cancelBtn}<button class="btn">Apply change</button>`));
-  $('#dlgForm').onsubmit = e => {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target)), n = Math.max(0, Math.floor(+f.qty || 0)), cur = tracked(p) ? +p.stock : 0;
-    const d = f.mode === 'add' ? n : f.mode === 'sub' ? -n : n - cur;
-    if (!d && tracked(p)) return ($('#dErr').textContent = 'Nothing to change.');
-    if (f.mode === 'sub' && n > cur) return ($('#dErr').textContent = `Only ${cur} in stock.`);
-    if (!tracked(p)) p.stock = 0;
-    stockMove(p, d, f.note.trim() || { add: 'Stock received', sub: 'Stock removed', set: 'Stock count' }[f.mode], me_());
-    persist(); closeDlg(); toast(`Stock updated: ${p.stock} on hand`); adShow(AD.sec);
-  };
+  dlg('Adjust stock', `<form class="fgrid one" id="fStk" data-form="stock" data-id="${esc(id)}">
+    <div class="stk-now full">${thumb(p)}<span><b>${esc(p.name)}</b><small>Current stock: <b>${p.stock}</b></small></span></div>
+    <label>Change<small>use − to remove</small><input class="in" name="delta" type="number" required placeholder="e.g. 20 or -5"></label>
+    <label>Reason<input class="in" name="reason" placeholder="Delivery, count correction…"></label>
+  </form>`, `<button class="btn ghost" data-close>Cancel</button><button class="btn" form="fStk">Update stock</button>`);
+}
+function saveStock(d, id) {
+  const p = find(id); const delta = Math.trunc(+d.delta || 0);
+  if (!p) return;
+  if (!delta) throw new Error('Enter a change other than 0');
+  stockMove(p, delta, d.reason || 'Manual adjustment', me().name);
+  persist(); dlgClose(); toast(`Stock now ${p.stock}`); adShow(AD.sec);
 }
 
-/* ===================================================================
-   INVENTORY (all stock in one place)
-   =================================================================== */
-function invRows() {
-  const q = AD.iq.trim().toLowerCase(), low = lowLevel();
-  const l = DB.products.filter(p => p.kind === 'part' && (!q || `${p.name} ${p.sku}`.toLowerCase().includes(q)) && (!AD.iF
-      || (AD.iF === 'tracked' && tracked(p)) || (AD.iF === 'low' && stockState(p) === 'low')
-      || (AD.iF === 'out' && stockState(p) === 'out') || (AD.iF === 'untracked' && !tracked(p))))
-    .sort((a, b) => (tracked(a) ? a.stock : 1e9) - (tracked(b) ? b.stock : 1e9));
-  if (!l.length) return `<tr><td colspan="6">${empty('No items match', 'Change the search or the filter.')}</td></tr>`;
-  return l.map(p => {
-    const last = (p.log || [])[0], s = stockState(p);
-    return `<tr>
-      <td><div class="prow">${imgTag(p.img, p.name, false)}<div><b>${esc(p.name)}</b><small>${esc(p.sku)}</small></div></div></td>
-      <td>${esc(catName(p.cat))}</td>
-      <td class="num">${tracked(p) ? `<b>${p.stock}</b><div class="meter"><i class="m-${s}" style="width:${Math.min(100, p.stock / Math.max(1, low * 3) * 100)}%"></i></div>` : '<span class="muted">—</span>'}</td>
-      <td>${tracked(p) ? `<span class="sp sp-${s}">${STATE_LABEL[s]}</span>` : '<span class="sp sp-untracked">Not tracked</span>'}</td>
-      <td>${last ? `<small>${fmtDate(last.t)}</small><span class="${last.d >= 0 ? 'pos' : 'neg'}">${last.d > 0 ? '+' : ''}${last.d}</span> <span class="muted">${esc(last.n || '')}</span>` : '<span class="muted">No movement yet</span>'}</td>
-      <td class="acts"><button class="btn sm" data-ad="pstock" data-id="${esc(p.id)}">${tracked(p) ? 'Adjust' : 'Start tracking'}</button></td>
-    </tr>`;
-  }).join('');
+/* ---------- Orders ---------- */
+function setStatus(ref, status) {
+  const o = DB.orders.find(x => x.ref === ref); if (!o || o.status === status) return;
+  const was = o.status; o.status = status;
+  const release = status === 'cancelled' && was !== 'cancelled';
+  const reopen = was === 'cancelled' && status !== 'cancelled';
+  if (o.type !== 'quote' && (release || reopen)) {
+    o.items.forEach(i => {
+      const p = find(i.id);
+      if (p && tracked(p)) stockMove(p, release ? i.qty : -i.qty, (release ? 'Cancelled ' : 'Reopened ') + o.ref, me().name);
+    });
+  }
+  persist(); toast(`${o.ref}: ${STATUS[status]}`); adShow(AD.sec);
 }
-function vInventory() {
-  const tr = DB.products.filter(tracked), units = tr.reduce((a, p) => a + (+p.stock || 0), 0);
-  const out = tr.filter(p => stockState(p) === 'out').length, lw = tr.filter(p => stockState(p) === 'low').length;
-  const untr = DB.products.filter(p => p.kind === 'part' && !tracked(p)).length;
-  const moves = DB.products.flatMap(p => (p.log || []).map(l => ({ ...l, p }))).sort((a, b) => b.t - a.t).slice(0, 40);
-  return `<section class="kpis">
-      ${kpi('Units on hand', units.toLocaleString('en-US'), `${tr.length} tracked item${tr.length === 1 ? '' : 's'}`)}
-      ${kpi('Low stock', lw, `Level ≤ ${lowLevel()} units`, lw ? 'warn' : '')}
-      ${kpi('Out of stock', out, 'Cannot be ordered', out ? 'bad' : '')}
-      ${kpi('Not tracked', untr, 'Set a count to start tracking')}
-    </section>
-    <div class="toolbar">
-      <label class="ad-search">${adIc('search')}<input id="iQ" placeholder="Search name or SKU" value="${esc(AD.iq)}"></label>
-      <select id="iF" aria-label="Filter">${opts([['', 'All parts'], ['tracked', 'Tracked'], ['low', 'Low stock'], ['out', 'Out of stock'], ['untracked', 'Not tracked']], AD.iF)}</select>
-      <span class="grow"></span>
-      <button class="btn ghost" data-ad="csv-inv">${adIc('download')}<span>Export CSV</span></button>
-    </div>
-    <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Product</th><th>Category</th><th class="num">On hand</th><th>Status</th><th>Last movement</th><th></th></tr></thead><tbody id="iTb">${invRows()}</tbody></table></div>
-    <section class="panel"><header class="ph"><h2>Movement history</h2><small class="muted">Latest 40 changes across all products</small></header>
-      ${moves.length ? `<ul class="log">${moves.map(m => `<li><span class="lg-d ${m.d >= 0 ? 'pos' : 'neg'}">${m.d > 0 ? '+' : ''}${m.d}</span>
-        <div><b>${esc(m.p.name)}</b><small>${esc(m.n || '')}${m.by ? ' · ' + esc(m.by) : ''}</small></div><span class="lg-t">${m.to} left</span><time>${fmtDate(m.t)}</time></li>`).join('')}</ul>`
-        : empty('No stock movements yet', 'Every change to a tracked item is recorded here.')}
-    </section>`;
-}
-function exportInventory() {
-  exportCSV(`inventory-${new Date().toISOString().slice(0, 10)}.csv`, [
-    ['SKU', 'Product', 'Category', 'On hand', 'Status', 'Price'],
-    ...DB.products.filter(p => p.kind === 'part').map(p => [p.sku, p.name, catName(p.cat), tracked(p) ? p.stock : '', tracked(p) ? STATE_LABEL[stockState(p)] : 'Not tracked', +p.price || 'Quote']),
-  ]);
-}
-
-/* ===================================================================
-   ORDERS
-   =================================================================== */
-function setStatus(o, st) {
-  if (o.status === st) return;
-  const was = o.status === 'cancelled', now = st === 'cancelled';
-  if (was !== now) (o.items || []).forEach(i => { const p = find(i.id); if (p && tracked(p)) stockMove(p, now ? +i.qty : -i.qty, (now ? 'Cancelled ' : 'Reinstated ') + o.ref, me_()); });
-  o.status = st; persist();
-}
-function ordersFiltered() {
-  const q = AD.oq.trim().toLowerCase();
-  return DB.orders.filter(o => (!AD.ost || o.status === AD.ost)
-      && (!q || `${o.ref} ${o.customer?.name || ''} ${o.customer?.phone || ''} ${o.customer?.company || ''}`.toLowerCase().includes(q)))
-    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-}
-function orderRows() {
-  const l = ordersFiltered();
-  if (!l.length) return `<tr><td colspan="7">${empty('No orders found', 'Try another status or search term.')}</td></tr>`;
-  return l.map(o => `<tr>
-      <td><button class="link" data-ad="oview" data-id="${esc(o.ref)}">${esc(o.ref)}</button><small>${o.type === 'quote' ? 'Quote request' : 'Order'}</small></td>
-      <td>${fmtDate(o.date)}</td>
-      <td>${esc(o.customer?.name || '')}<small>${esc(o.customer?.phone || '')}</small></td>
-      <td class="num">${(o.items || []).reduce((a, i) => a + (+i.qty || 0), 0)}</td>
-      <td class="num">${o.total ? baht(o.total) : '<span class="muted">Quote</span>'}</td>
-      <td><select class="ad-in sm st-${o.status}" data-ostat="${esc(o.ref)}" aria-label="Status">${opts(Object.entries(STATUS), o.status)}</select></td>
-      <td class="acts"><button class="btn ghost sm" data-ad="oview" data-id="${esc(o.ref)}">View</button><button class="btn ghost sm danger" data-ad="odel" data-id="${esc(o.ref)}">Delete</button></td>
-    </tr>`).join('');
-}
-function vOrders() {
-  return `<div class="toolbar">
-      <label class="ad-search">${adIc('search')}<input id="oQ" placeholder="Search reference, customer, phone" value="${esc(AD.oq)}"></label>
-      <select id="oSt" aria-label="Status">${opts([['', 'All statuses'], ...Object.entries(STATUS)], AD.ost)}</select>
-      <span class="grow"></span>
-      <span class="muted count" id="oCount">${ordersFiltered().length} order(s)</span>
-      <button class="btn ghost" data-ad="csv-orders">${adIc('download')}<span>Export CSV</span></button>
-    </div>
-    <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Reference</th><th>Date</th><th>Customer</th><th class="num">Items</th><th class="num">Total</th><th>Status</th><th></th></tr></thead><tbody id="oTb">${orderRows()}</tbody></table></div>`;
-}
-function orderDialog(ref) {
+function openOrder(ref) {
   const o = DB.orders.find(x => x.ref === ref); if (!o) return;
   const c = o.customer || {};
-  dlg(shell('Order ' + esc(o.ref), `<div class="kv"><span>Date</span><b>${fmtDate(o.date)}</b>
-      <span>Customer</span><b>${esc(c.name)}${c.company ? ' · ' + esc(c.company) : ''}</b>
-      <span>Phone</span><b>${esc(c.phone)}</b><span>Email</span><b>${esc(c.email)}</b>
-      <span>Address</span><b>${esc(c.addr || '—')}</b><span>Note</span><b>${esc(c.note || '—')}</b></div>
-    <table class="tbl compact"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>
-      ${(o.items || []).map(i => `<tr><td>${esc(i.name)}<small>${esc(i.sku || '')}</small></td><td class="num">${i.qty}</td><td class="num">${+i.price ? baht(i.price * i.qty) : 'Quote'}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Quote request, no items</td></tr>'}
-    </tbody></table>
-    <div class="kv tot"><span>Subtotal</span><b>${baht(o.sub)}</b>${o.disc ? `<span>Voucher ${esc(o.code)}</span><b>−${baht(o.disc)}</b>` : ''}<span>Shipping</span><b>${baht(o.ship)}</b><span>Total</span><b>${baht(o.total)}</b></div>
-    <label class="full">Status<select class="ad-in" name="st">${opts(Object.entries(STATUS), o.status)}</select></label>`,
-    `${cancelBtn}<button class="btn">Save status</button>`));
-  $('#dlgForm').onsubmit = e => { e.preventDefault(); setStatus(o, new FormData(e.target).get('st')); closeDlg(); toast('Order updated'); adShow(AD.sec); };
+  dlg(`${esc(o.ref)} <small>${o.type === 'quote' ? 'Quote request' : 'Order'}</small>`, `<div class="det">
+    <div class="detc"><h5>Customer</h5><p><b>${esc(c.name)}</b>${c.company ? `<br>${esc(c.company)}` : ''}<br>${esc(c.phone || '')}<br>${esc(c.email || '')}</p>
+      <h5>Delivery address</h5><p>${esc(c.addr || '—')}</p>${c.note ? `<h5>Notes</h5><p>${esc(c.note)}</p>` : ''}</div>
+    <div class="deti"><h5>Items</h5>${o.items.length ? `<table class="tbl"><tbody>${o.items.map(i => `<tr><td>${esc(i.name)}<small>${esc(i.sku)}</small></td><td>× ${i.qty}</td><td>${i.price ? baht(i.price * i.qty) : 'Quote'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Quote request only — no items.</p>'}
+      <div class="sumA"><span>Subtotal</span><span>${baht(o.sub)}</span></div>
+      ${o.disc ? `<div class="sumA"><span>Voucher ${esc(o.code)}</span><span>−${baht(o.disc)}</span></div>` : ''}
+      <div class="sumA"><span>Shipping</span><span>${o.ship ? baht(o.ship) : 'Free / TBC'}</span></div>
+      <div class="sumA t"><span>Total</span><span>${o.type === 'quote' ? 'TBC' : baht(o.total)}</span></div>
+      <label>Status<select class="in" data-status="${esc(o.ref)}">${stOpts(o.status)}</select></label></div>
+  </div>`, `<button class="btn ghost" data-close>Close</button><a class="btn" href="mailto:${esc(c.email || '')}?subject=${encodeURIComponent('Your order ' + o.ref)}">Email customer</a>`);
 }
 
-/* ===================================================================
-   CUSTOMERS
-   =================================================================== */
-function vCustomers() {
-  const l = DB.users.filter(u => u.role !== 'admin');
-  const rows = l.map(u => {
-    const os = DB.orders.filter(o => o.uid === u.id && o.status !== 'cancelled');
-    return `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.user)}</td><td>${esc(u.email)}<small>${esc(u.phone)}</small></td>
-      <td class="num">${os.length}</td><td class="num">${baht(os.reduce((a, o) => a + (+o.total || 0), 0))}</td><td>${u.at ? fmtDate(u.at) : ''}</td>
-      <td class="acts"><button class="btn ghost sm danger" data-ad="cdel" data-id="${esc(u.id)}">Delete</button></td></tr>`;
-  }).join('');
-  return `<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Username</th><th>Contact</th><th class="num">Orders</th><th class="num">Spent</th><th>Joined</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="7">${empty('No customers yet', 'Accounts created in the shop appear here.')}</td></tr>`}</tbody></table></div>`;
-}
-
-/* ===================================================================
-   BANNERS
-   =================================================================== */
-function vBanners() {
-  const card = b => `<article class="card bcard">
-      <div class="slide ${b.slot === 'side' ? 'sd' : ''} on bprev" style="--bg:${esc(b.bg)}"><div class="st"><em>${esc(b.tag)}</em><h2>${esc(b.title)}</h2><p>${esc(b.sub)}</p></div>${imgTag(b.img, '', false)}</div>
-      <div class="bhead"><span class="pill">${b.slot === 'main' ? 'Main slider' : 'Side tile'} · ${esc(catName(b.cat) || 'All')}</span>
-        <span class="acts"><button class="btn ghost sm" data-ad="bedit" data-id="${esc(b.id)}">Edit</button><button class="btn ghost sm danger" data-ad="bdel" data-id="${esc(b.id)}">Delete</button></span></div></article>`;
-  return `<div class="toolbar"><span class="muted">Main slider: any number · Side tiles: the first 3 are shown</span><span class="grow"></span>
-      <button class="btn" data-ad="badd">${adIc('plus')}<span>Add banner</span></button></div>
-    <div class="bgrid">${DB.banners.map(card).join('') || empty('No banners yet', 'Add a banner to feature a category or offer.')}</div>`;
-}
-function bannerDialog(id) {
+/* ---------- Banners ---------- */
+function openBanner(id) {
   const b = id ? DB.banners.find(x => x.id === id) : null;
-  const d = b || { slot: 'main', tag: '', title: '', sub: '', bg: '#0f1b2d', cat: 'all', img: '' };
-  dlg(shell(b ? 'Edit banner' : 'Add banner', `<div class="fgrid">
-      <label>Position<select class="ad-in" name="slot">${opts([['main', 'Main slider'], ['side', 'Side tile']], d.slot)}</select></label>
-      <label>Links to category<select class="ad-in" name="cat">${catOpts(d.cat, true)}</select></label>
-      <label>Small tag<input class="ad-in" name="tag" value="${esc(d.tag)}"></label>
-      <label>Background<input class="ad-in color" name="bg" type="color" value="${esc(d.bg)}"></label>
-      <label class="full">Title<input class="ad-in" name="title" required value="${esc(d.title)}"></label>
-      <label class="full">Sub-title<input class="ad-in" name="sub" value="${esc(d.sub)}"></label>
-      <div class="full"><span class="lbl">Image</span>${pkHTML(d.img)}</div></div><p class="err" id="dErr"></p>`,
-    `${cancelBtn}<button class="btn" id="dSave">Save banner</button>`));
-  $('#dlgForm').onsubmit = async e => {
-    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), btn = $('#dSave'); btn.disabled = true;
-    try {
-      const img = await pkResolve(), o = b || { id: uid('b') };
-      Object.assign(o, { slot: f.slot, cat: f.cat, tag: f.tag.trim(), title: f.title.trim(), sub: f.sub.trim(), bg: f.bg, img });
-      if (!b) DB.banners.push(o);
-      persist(); closeDlg(); toast('Banner saved'); adShow('banners');
-    } catch (x) { $('#dErr').textContent = x.message || 'Could not save'; btn.disabled = false; }
+  const s = b || { slot: 'main', tag: '', title: '', sub: '', img: '', bg: '#0d1726', cat: 'all' };
+  dlg(b ? 'Edit banner' : 'New banner', `<form class="fgrid" id="fBan" data-form="banner" data-id="${esc(id || '')}">
+    <label>Placement<select class="in" name="slot"><option value="main" ${s.slot !== 'side' ? 'selected' : ''}>Main slider</option><option value="side" ${s.slot === 'side' ? 'selected' : ''}>Side tile</option></select></label>
+    <label>Links to<select class="in" name="cat"><option value="all" ${s.cat === 'all' ? 'selected' : ''}>All products</option>${catOpts(s.cat)}</select></label>
+    <label class="full">Tag line<input class="in" name="tag" value="${esc(s.tag)}"></label>
+    <label class="full">Headline<input class="in" name="title" required value="${esc(s.title)}"></label>
+    <label class="full">Subtext<input class="in" name="sub" value="${esc(s.sub)}"></label>
+    <label>Image key or URL<input class="in" name="img" value="${esc(s.img)}"></label>
+    <label>Or upload<input class="in" name="photo" type="file" accept="image/*"></label>
+    <label>Background colour<input class="in" name="bg" type="color" value="${esc(s.bg)}"></label>
+  </form>`, `<button class="btn ghost" data-close>Cancel</button><button class="btn" form="fBan">Save banner</button>`);
+}
+async function saveBanner(d, id) {
+  let img = (d.img || '').trim();
+  if (d.photo && d.photo.size) img = await photoData(d.photo);
+  const b = { id: id || uid('b'), slot: d.slot === 'side' ? 'side' : 'main', tag: d.tag || '', title: d.title || '', sub: d.sub || '', img: img || 'set', bg: d.bg || '#0d1726', cat: d.cat || 'all' };
+  const i = DB.banners.findIndex(x => x.id === id);
+  if (i < 0) DB.banners.push(b); else DB.banners[i] = b;
+  persist(); dlgClose(); toast('Banner saved'); adShow('banners');
+}
+function moveBanner(id, dir) {
+  const i = DB.banners.findIndex(b => b.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= DB.banners.length) return;
+  [DB.banners[i], DB.banners[j]] = [DB.banners[j], DB.banners[i]];
+  persist(); adShow('banners');
+}
+
+/* ---------- Vouchers ---------- */
+function openVoucher(id) {
+  const v = id ? DB.vouchers.find(x => x.id === id) : null;
+  const s = v || { code: '', pct: 10, fix: 0, min: 0, on: true };
+  const kind = s.fix && !s.pct ? 'fix' : 'pct', val = kind === 'pct' ? s.pct : s.fix;
+  dlg(v ? 'Edit voucher' : 'New voucher', `<form class="fgrid" id="fVou" data-form="voucher" data-id="${esc(id || '')}">
+    <label class="full">Code<input class="in" name="code" required value="${esc(s.code)}" placeholder="e.g. WELCOME10" style="text-transform:uppercase"></label>
+    <label>Discount type<select class="in" name="kind"><option value="pct" ${kind === 'pct' ? 'selected' : ''}>Percent (%)</option><option value="fix" ${kind === 'fix' ? 'selected' : ''}>Fixed amount (฿)</option></select></label>
+    <label>Value<input class="in" name="value" type="number" min="0" step="1" required value="${val || ''}"></label>
+    <label>Minimum spend (฿)<input class="in" name="min" type="number" min="0" step="1" value="${s.min || ''}"></label>
+    <label class="swrow"><span class="sw"><input type="checkbox" name="on" value="1" ${s.on ? 'checked' : ''}><i></i></span><span>Active</span></label>
+  </form>`, `<button class="btn ghost" data-close>Cancel</button><button class="btn" form="fVou">Save voucher</button>`);
+}
+function saveVoucher(d, id) {
+  const code = String(d.code || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!code) throw new Error('Enter a voucher code');
+  if (DB.vouchers.some(v => v.code === code && v.id !== id)) throw new Error('That code already exists');
+  const val = Math.max(0, +d.value || 0);
+  const v = { id: id || uid('v'), code, pct: d.kind === 'pct' ? Math.min(100, val) : 0, fix: d.kind === 'fix' ? val : 0, min: Math.max(0, +d.min || 0), on: d.on === '1' };
+  const i = DB.vouchers.findIndex(x => x.id === id);
+  if (i < 0) DB.vouchers.push(v); else DB.vouchers[i] = v;
+  persist(); dlgClose(); toast('Voucher saved'); adShow('vouchers');
+}
+
+/* ---------- Settings ---------- */
+function saveSettings(d) {
+  DB.settings = {
+    ...DB.settings,
+    storeName: (d.storeName || '').trim() || 'Injanda', logoSub: d.logoSub || '', tagline: d.tagline || '', announce: d.announce || '',
+    phone: d.phone || '', email: d.email || '', address: d.address || '',
+    freeShip: Math.max(0, +d.freeShip || 0), shipFee: Math.max(0, +d.shipFee || 0), lowStock: Math.max(0, +d.lowStock || 0),
   };
+  persist(); renderChrome(); adShow('settings'); toast('Settings saved');
+}
+async function changePw(d) {
+  const u = me(); if (!u) return;
+  if (u.pass !== await sha(d.cur)) throw new Error('Current password is wrong');
+  if (d.next !== d.again) throw new Error('New passwords do not match');
+  u.pass = await sha(d.next); persist(); toast('Password updated');
 }
 
-/* ===================================================================
-   VOUCHERS
-   =================================================================== */
-function vVouchers() {
-  const rows = DB.vouchers.map((v, i) => `<tr><td><b>${esc(v.code)}</b></td><td class="num">${v.pct ? v.pct + '%' : baht(v.fix)}</td><td class="num">${v.min ? baht(v.min) : '—'}</td>
-      <td><label class="sw"><input type="checkbox" data-von="${i}" ${v.on ? 'checked' : ''} aria-label="Active"><i></i></label></td>
-      <td class="acts"><button class="btn ghost sm danger" data-ad="vdel" data-id="${i}">Delete</button></td></tr>`).join('');
-  return `<div class="two-col">
-      <section class="panel"><header class="ph"><h2>New voucher</h2></header>
-        <form id="vForm" class="fgrid one"><label>Code<input class="ad-in" name="code" placeholder="e.g. WELCOME10" required style="text-transform:uppercase"></label>
-          <label>Discount type<select class="ad-in" name="type"><option value="pct">Percent (%)</option><option value="fix">Fixed amount (฿)</option></select></label>
-          <label>Value<input class="ad-in" name="val" type="number" min="1" step="any" required></label>
-          <label>Minimum spend ฿<input class="ad-in" name="min" type="number" min="0" step="any" value="0"></label>
-          <p class="err" id="vErr"></p><button class="btn">Add voucher</button></form></section>
-      <section class="card tbl-wrap"><table class="tbl"><thead><tr><th>Code</th><th class="num">Discount</th><th class="num">Min spend</th><th>Active</th><th></th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="5">${empty('No vouchers yet', 'Create a code on the left.')}</td></tr>`}</tbody></table></section>
-    </div>`;
+/* ---------- Views ---------- */
+function ordersTable(list) {
+  return `<div class="tw"><table class="tbl"><thead><tr><th>Reference</th><th>Date</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.map(o => `<tr data-q="${esc(`${o.ref} ${o.customer?.name} ${o.customer?.phone} ${o.customer?.email}`.toLowerCase())}">
+    <td><b>${esc(o.ref)}</b>${o.type === 'quote' ? '<small>Quote request</small>' : ''}</td>
+    <td>${fmtDate(o.date)}</td>
+    <td>${esc(o.customer?.name)}<small>${esc(o.customer?.company || o.customer?.phone || '')}</small></td>
+    <td>${o.items.reduce((a, i) => a + i.qty, 0) || '—'}</td>
+    <td>${o.type === 'quote' ? 'TBC' : baht(o.total)}</td>
+    <td><select class="in sm" data-status="${esc(o.ref)}" aria-label="Status">${stOpts(o.status)}</select></td>
+    <td class="acts"><button class="ib" data-act="order" data-id="${esc(o.ref)}" title="Details">${aIco('eye')}</button></td></tr>`).join('')}
+  </tbody></table></div>`;
 }
-
-/* ===================================================================
-   SETTINGS
-   =================================================================== */
-function vSettings() {
-  const c = cfg(), u = me() || {};
-  return `<div class="two-col">
-    <section class="panel"><header class="ph"><h2>Store</h2></header>
-      <form id="sForm" class="fgrid one">
-        <label>Store name<input class="ad-in" name="storeName" value="${esc(c.storeName)}"></label>
-        <label>Logo sub-title<input class="ad-in" name="logoSub" value="${esc(c.logoSub)}"></label>
-        <label>Tagline (footer)<input class="ad-in" name="tagline" value="${esc(c.tagline)}"></label>
-        <label>Announcement bar<input class="ad-in" name="announce" value="${esc(c.announce)}"></label>
-        <label>Phone<input class="ad-in" name="phone" value="${esc(c.phone)}"></label>
-        <label>Email<input class="ad-in" name="email" value="${esc(c.email)}"></label>
-        <label>Address<input class="ad-in" name="address" value="${esc(c.address)}"></label>
-        <div class="split"><label>Free shipping from ฿<input class="ad-in" name="freeShip" type="number" min="0" value="${+c.freeShip || 0}"></label>
-          <label>Shipping fee ฿<input class="ad-in" name="shipFee" type="number" min="0" value="${+c.shipFee || 0}"></label></div>
-        <label>Low-stock alert level <small>Units</small><input class="ad-in" name="lowStock" type="number" min="0" value="${+c.lowStock || 0}"></label>
-        <div><button class="btn">Save settings</button></div>
-      </form></section>
-    <section class="panel"><header class="ph"><h2>Administrator login</h2></header>
-      <form id="aForm" class="fgrid one">
-        <label>Username<input class="ad-in" name="user" required value="${esc(u.user)}"></label>
-        <label>Display name<input class="ad-in" name="name" required value="${esc(u.name)}"></label>
-        <label>New password <small>Leave blank to keep</small><input class="ad-in" name="pass" type="password" minlength="4" autocomplete="new-password"></label>
-        <p class="err" id="aErr"></p><div><button class="btn">Save login</button></div>
-      </form>
-      <p class="note-box">The default login is <b>123 / 123</b>. Change it before you publish the shop.</p></section>
+function vDash() {
+  const live = DB.orders.filter(o => o.status !== 'cancelled');
+  const rev = DB.orders.reduce((a, o) => a + orderTotal(o), 0);
+  const open = DB.orders.filter(o => o.status === 'new').length;
+  const low = DB.products.filter(lowStock).sort((a, b) => a.stock - b.stock);
+  const recent = [...DB.orders].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  const kpi = (l, v, s, ic) => `<div class="kpi"><i>${aIco(ic)}</i><span>${l}</span><b>${v}</b><small>${s}</small></div>`;
+  return `<div class="kpis">
+    ${kpi('Sales (excl. cancelled)', baht(rev), `${live.length} active orders`, 'orders')}
+    ${kpi('New requests', open, 'Waiting for your reply', 'tag')}
+    ${kpi('Products in shop', DB.products.filter(p => !p.hidden).length, `${DB.products.filter(p => p.hidden).length} hidden`, 'box')}
+    ${kpi('Customers', DB.users.filter(u => u.role === 'customer').length, 'Registered accounts', 'users')}
+  </div>
+  <div class="two-col">
+    <section class="panel"><div class="ph2"><h4>Recent orders</h4><button class="btn ghost sm" data-sec="orders">View all</button></div>${recent.length ? ordersTable(recent) : empty('No orders yet')}</section>
+    <section class="panel"><div class="ph2"><h4>Low stock</h4><small>at or below ${cfg().lowStock || 10}</small></div>
+      ${low.length ? `<div class="lrows">${low.map(p => `<div class="lrow">${thumb(p)}<span>${esc(p.name)}<small>${esc(p.sku)}</small></span><b class="lowtag ${p.stock <= 0 ? 'out' : ''}">${p.stock} left</b></div>`).join('')}</div>` : empty('Everything is well stocked')}
+    </section>
   </div>`;
 }
+function vOrders() {
+  const list = [...DB.orders].sort((a, b) => b.date.localeCompare(a.date));
+  return `<div class="toolbar-a"><div class="sbox">${aIco('search', '')}<input class="in" data-filter placeholder="Search reference, name, phone or email"></div><span class="muted">${list.length} in total</span></div>
+    ${list.length ? ordersTable(list) : empty('No orders yet')}`;
+}
+function vProducts() {
+  return `<div class="toolbar-a"><div class="sbox">${aIco('search', '')}<input class="in" data-filter placeholder="Search name, SKU or category"></div>
+    <button class="btn sm" data-act="new-product">${aIco('plus')}Add product</button></div>
+    <div class="tw"><table class="tbl"><thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Shop</th><th></th></tr></thead><tbody>
+    ${DB.products.map(p => `<tr data-q="${esc(`${p.name} ${p.sku} ${catName(p.cat)}`.toLowerCase())}" class="${p.hidden ? 'dim' : ''}">
+      <td><div class="prow">${thumb(p)}<span><b>${esc(p.name)}</b><small>${esc(p.sku)} · ${p.kind === 'service' ? 'Service' : 'Part'}</small></span></div></td>
+      <td>${esc(catName(p.cat))}</td>
+      <td>${priced(p) ? baht(p.price) + (p.unit ? `<small>${esc(p.unit)}</small>` : '') : '<span class="muted">Quote</span>'}</td>
+      <td>${tracked(p) ? `<b>${p.stock}</b> ${lowStock(p) ? `<span class="lowtag ${p.stock <= 0 ? 'out' : ''}">${p.stock <= 0 ? 'Out' : 'Low'}</span>` : ''}` : '<span class="muted">—</span>'}</td>
+      <td><span class="pill ${p.hidden ? 'cancelled' : 'done'}">${p.hidden ? 'Hidden' : 'Visible'}</span></td>
+      <td class="acts"><button class="ib" data-act="stock" data-id="${esc(p.id)}" title="Adjust stock" ${tracked(p) ? '' : 'disabled'}>${aIco('box')}</button><button class="ib" data-act="edit-product" data-id="${esc(p.id)}" title="Edit">${aIco('edit')}</button><button class="ib del" data-act="del-product" data-id="${esc(p.id)}" title="Delete">${aIco('trash')}</button></td>
+    </tr>`).join('') || `<tr><td colspan="6">${empty('No products yet')}</td></tr>`}
+    </tbody></table></div>`;
+}
+function vUsers() {
+  const list = DB.users.filter(u => u.role === 'customer');
+  return `<div class="toolbar-a"><div class="sbox">${aIco('search', '')}<input class="in" data-filter placeholder="Search name, email or phone"></div><span class="muted">${list.length} customers</span></div>
+    <div class="tw"><table class="tbl"><thead><tr><th>Customer</th><th>Phone</th><th>Orders</th><th>Joined</th><th></th></tr></thead><tbody>
+    ${list.map(u => `<tr data-q="${esc(`${u.name} ${u.email} ${u.phone}`.toLowerCase())}"><td><b>${esc(u.name)}</b><small>${esc(u.email)}</small></td><td>${esc(u.phone || '—')}</td><td>${ordersOf(u.id)}</td><td>${u.at ? fmtDate(u.at) : '—'}</td>
+      <td class="acts"><button class="ib del" data-act="del-user" data-id="${esc(u.id)}" title="Delete">${aIco('trash')}</button></td></tr>`).join('') || `<tr><td colspan="5">${empty('No customers yet')}</td></tr>`}
+    </tbody></table></div>`;
+}
+function vBanners() {
+  const list = DB.banners;
+  return `<div class="toolbar-a"><p class="muted">Main slides rotate on the home page; side tiles sit below. Use the arrows to change the order.</p>
+    <button class="btn sm" data-act="new-banner">${aIco('plus')}Add banner</button></div>
+  <div class="bgrid">${list.map((b, i) => `<article class="bcard" style="--bg:${esc(b.bg)}">
+    <div class="bprev">${imgTag(b.img, '', false)}<div class="st"><em>${esc(b.tag)}</em><h4>${esc(b.title)}</h4><p>${esc(b.sub)}</p></div></div>
+    <div class="bmeta"><span class="pill ${b.slot === 'main' ? 'new' : 'shipped'}">${b.slot === 'main' ? 'Main slide' : 'Side tile'}</span>
+      <span class="acts">
+        <button class="ib" data-act="move-banner" data-id="${esc(b.id)}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="Move up">${aIco('up')}</button>
+        <button class="ib" data-act="move-banner" data-id="${esc(b.id)}" data-dir="1" ${i === list.length - 1 ? 'disabled' : ''} title="Move down">${aIco('down')}</button>
+        <button class="ib" data-act="edit-banner" data-id="${esc(b.id)}" title="Edit">${aIco('edit')}</button>
+        <button class="ib del" data-act="del-banner" data-id="${esc(b.id)}" title="Delete">${aIco('trash')}</button>
+      </span></div></article>`).join('') || empty('No banners yet')}</div>`;
+}
+function vVouchers() {
+  return `<div class="toolbar-a"><p class="muted">Customers type the code at checkout. A code applies only when the minimum spend is met.</p>
+    <button class="btn sm" data-act="new-voucher">${aIco('plus')}New voucher</button></div>
+    <div class="tw"><table class="tbl"><thead><tr><th>Code</th><th>Discount</th><th>Minimum</th><th>Active</th><th></th></tr></thead><tbody>
+    ${DB.vouchers.map(v => `<tr><td><code>${esc(v.code)}</code></td><td>${v.pct ? v.pct + '% off' : baht(v.fix) + ' off'}</td><td>${v.min ? baht(v.min) : '—'}</td>
+      <td><label class="sw"><input type="checkbox" data-vtoggle="${esc(v.id)}" ${v.on ? 'checked' : ''} aria-label="Active"><i></i></label></td>
+      <td class="acts"><button class="ib" data-act="edit-voucher" data-id="${esc(v.id)}" title="Edit">${aIco('edit')}</button><button class="ib del" data-act="del-voucher" data-id="${esc(v.id)}" title="Delete">${aIco('trash')}</button></td></tr>`).join('') || `<tr><td colspan="5">${empty('No vouchers yet')}</td></tr>`}
+    </tbody></table></div>`;
+}
+function vSettings() {
+  const c = cfg(), u = me() || {};
+  const f = (name, label, val, type = 'text', extra = '') => `<label>${label}<input class="in" name="${name}" type="${type}" value="${esc(val ?? '')}" ${extra}></label>`;
+  return `<div class="two-col">
+    <form class="panel fgrid" data-form="settings">
+      <h4 class="full">Store details</h4>
+      ${f('storeName', 'Store name', c.storeName)}${f('logoSub', 'Logo subtitle', c.logoSub)}
+      <label class="full">Tagline<input class="in" name="tagline" value="${esc(c.tagline)}"></label>
+      <label class="full">Top bar announcement<input class="in" name="announce" value="${esc(c.announce)}"></label>
+      ${f('phone', 'Phone', c.phone)}${f('email', 'Email', c.email, 'email')}
+      <label class="full">Address<textarea class="in" name="address" rows="2">${esc(c.address)}</textarea></label>
+      <h4 class="full">Shipping & stock</h4>
+      ${f('freeShip', 'Free shipping from (฿)', c.freeShip, 'number', 'min="0"')}${f('shipFee', 'Shipping fee (฿)', c.shipFee, 'number', 'min="0"')}
+      ${f('lowStock', 'Low-stock alert at', c.lowStock, 'number', 'min="0"')}
+      <div class="full"><button class="btn">Save settings</button></div>
+    </form>
+    <div class="stack">
+      <form class="panel fgrid one" data-form="pw">
+        <h4>Admin password</h4>
+        <label>Current password<input class="in" name="cur" type="password" required autocomplete="current-password"></label>
+        <label>New password<input class="in" name="next" type="password" minlength="6" required autocomplete="new-password"></label>
+        <label>Confirm new password<input class="in" name="again" type="password" minlength="6" required autocomplete="new-password"></label>
+        <div><button class="btn">Update password</button></div>
+      </form>
+      <div class="panel"><h4>Signed in</h4><p class="muted"><b>${esc(u.name)}</b> · ${esc(u.email || '')}</p><p class="muted">Change the default password before going live.</p></div>
+    </div></div>`;
+}
 
-/* ---------- Section wiring ---------- */
-const VIEWS = { dash: vDash, products: vProducts, inventory: vInventory, orders: vOrders, customers: vCustomers, banners: vBanners, vouchers: vVouchers, settings: vSettings };
-const AFTER = {
-  vouchers() {
-    $('#vForm').onsubmit = e => {
-      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), code = f.code.trim().toUpperCase();
-      if (DB.vouchers.some(v => v.code === code)) return ($('#vErr').textContent = 'That code already exists.');
-      const v = { code, on: true, min: +f.min || 0 };
-      f.type === 'pct' ? (v.pct = Math.min(100, +f.val)) : (v.fix = +f.val);
-      DB.vouchers.push(v); persist(); toast('Voucher added'); adShow('vouchers');
-    };
-  },
-  settings() {
-    $('#sForm').onsubmit = e => {
-      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-      ['freeShip', 'shipFee', 'lowStock'].forEach(k => f[k] = Math.max(0, +f[k] || 0));
-      DB.settings = { ...DB.settings, ...f }; persist(); renderChrome(); adShow('settings'); toast('Settings saved');
-    };
-    $('#aForm').onsubmit = async e => {
-      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), u = me(), err = $('#aErr'); err.textContent = '';
-      try {
-        const nu = f.user.trim();
-        if (nu !== u.user) { const ex = await findUser(nu); if (ex && ex.id !== u.id) throw new Error('That username is already taken.'); }
-        u.user = nu; u.name = f.name.trim(); if (f.pass) u.pass = await sha(f.pass);
-        persist(); renderChrome(); adShow('settings'); toast('Login saved');
-      } catch (x) { err.textContent = x.message || 'Could not save'; }
-    };
-  },
+const VIEWS = { dash: vDash, orders: vOrders, products: vProducts, users: vUsers, banners: vBanners, vouchers: vVouchers, settings: vSettings };
+
+/* ---------- Shell ---------- */
+function adShow(sec = AD.sec) {
+  AD.sec = sec;
+  const meta = SECS.find(s => s[0] === sec) || SECS[0];
+  const u = me() || {};
+  const newOrders = DB.orders.filter(o => o.status === 'new').length;
+  $('#admin').innerHTML = `
+  <aside class="ad-side">
+    <div class="ad-logo"><span class="mk">${esc((cfg().storeName || 'I').trim()[0].toUpperCase())}</span><span><b>${esc(cfg().storeName)}</b><small>Admin panel</small></span></div>
+    <nav class="ad-nav">${SECS.map(([k, l, ic]) => `<button class="${k === sec ? 'on' : ''}" data-sec="${k}">${aIco(ic)}<span>${l}</span>${k === 'orders' && newOrders ? `<em>${newOrders}</em>` : ''}</button>`).join('')}</nav>
+    <button class="ad-store" data-store>${aIco('out')}<span>View store</span></button>
+  </aside>
+  <main class="ad-main">
+    <header class="ad-top"><div><h2>${esc(meta[1])}</h2><p>${esc(meta[3])}</p></div>
+      <div class="who"><span class="av">${esc(initials(u.name))}</span><span class="wn">${esc(u.name || 'Admin')}</span><button class="ib" data-logout title="Log out" aria-label="Log out">${aIco('logout')}</button></div></header>
+    <div class="ad-body">${(VIEWS[meta[0]] || vDash)()}</div>
+  </main>`;
+}
+function enterAdmin() {
+  if (!isAdmin()) { location.hash = '#/login'; return; }
+  DB.vouchers.forEach(v => { v.id ||= uid('v'); });
+  $('#admin').hidden = false;
+  document.body.classList.add('lock');
+  adShow(AD.sec || 'dash');
+  $('#admin').scrollTop = 0;
+}
+function exitAdmin() {
+  $('#admin').hidden = true; $('#admin').innerHTML = '';
+  dlgClose(); document.body.classList.remove('lock');
+}
+
+/* ---------- Actions ---------- */
+const ACT = {
+  'new-product': () => openProduct(),
+  'edit-product': id => openProduct(id),
+  'del-product': id => { const p = find(id); if (p) confirmDo('Delete product', `Remove <b>${esc(p.name)}</b> from the shop? Past orders keep their record.`, () => { drop('products', id); persist(); adShow('products'); toast('Product deleted'); }); },
+  stock: id => openStock(id),
+  order: id => openOrder(id),
+  'new-banner': () => openBanner(),
+  'edit-banner': id => openBanner(id),
+  'del-banner': id => confirmDo('Delete banner', 'This banner will disappear from the home page.', () => { DB.banners = DB.banners.filter(b => b.id !== id); persist(); adShow('banners'); toast('Banner deleted'); }),
+  'move-banner': (id, el) => moveBanner(id, +el.dataset.dir),
+  'new-voucher': () => openVoucher(),
+  'edit-voucher': id => openVoucher(id),
+  'del-voucher': id => confirmDo('Delete voucher', 'Customers will no longer be able to use this code.', () => { DB.vouchers = DB.vouchers.filter(v => v.id !== id); persist(); adShow('vouchers'); toast('Voucher deleted'); }),
+  'del-user': id => { const u = DB.users.find(x => x.id === id); if (u) confirmDo('Delete customer', `Delete <b>${esc(u.name)}</b>? Their past orders stay in the list.`, () => { drop('users', id); persist(); adShow('users'); toast('Customer deleted'); }); },
 };
+const FORMS = { product: saveProduct, banner: saveBanner, voucher: saveVoucher, stock: saveStock, settings: saveSettings, pw: changePw };
 
-/* ---------- Events (clicks inside the back office) ---------- */
+/* ---------- Events (admin only) ---------- */
 document.addEventListener('click', e => {
-  if (e.target.id === 'adlg') return closeDlg();
-  const el = e.target.closest('[data-ad]'), inAdmin = e.target.closest('#admin') || e.target.closest('#adlg');
-  if (!el || !inAdmin) return;
-  const a = el.dataset.ad, id = el.dataset.id;
-  if (a === 'go') return adShow(id);
-  if (a === 'exit') { e.preventDefault(); return exitAdmin(); }
-  if (a === 'logout') { e.preventDefault(); return signOut(); }
-  if (a === 'close') return closeDlg();
-  if (a === 'padd') return prodDialog();
-  if (a === 'pedit') return prodDialog(id);
-  if (a === 'pstock') return stockDialog(id);
-  if (a === 'pdel') {
-    const p = find(id);
-    if (p && confirm(`Delete “${p.name}”? This cannot be undone.`)) { DB.products = DB.products.filter(x => String(x.id) !== String(id)); persist(); toast('Product deleted'); adShow(AD.sec); }
-    return;
-  }
-  if (a === 'pall') {
-    if (DB.products.length && confirm(`Delete ALL ${DB.products.length} products? This cannot be undone.`)) { DB.products = []; persist(); toast('All products deleted'); adShow('products'); }
-    return;
-  }
-  if (a === 'chip') { const f = $('#dlgForm'); if (f) { f.elements.qty.value = id; f.elements.mode.value = 'add'; } return; }
-  if (a === 'oview') return orderDialog(id);
-  if (a === 'odel') { if (confirm(`Delete order ${id}?`)) { DB.orders = DB.orders.filter(o => o.ref !== id); persist(); toast('Order deleted'); adShow('orders'); } return; }
-  if (a === 'cdel') {
-    const u = DB.users.find(x => x.id === id);
-    if (u && u.role !== 'admin' && confirm(`Delete customer “${u.name}”?`)) { DB.users = DB.users.filter(x => x.id !== id); persist(); toast('Customer deleted'); adShow('customers'); }
-    return;
-  }
-  if (a === 'badd') return bannerDialog();
-  if (a === 'bedit') return bannerDialog(id);
-  if (a === 'bdel') { if (confirm('Delete this banner?')) { DB.banners = DB.banners.filter(b => b.id !== id); persist(); adShow('banners'); } return; }
-  if (a === 'vdel') { if (confirm('Delete this voucher?')) { DB.vouchers.splice(+id, 1); persist(); adShow('vouchers'); } return; }
-  if (a === 'pkfile') return $('#pkFile').click();
-  if (a === 'pkclear') { PK.val = ''; PK.blob = null; if ($('#pkUrl')) $('#pkUrl').value = ''; return pkPrev(''); }
-  if (a === 'csv-inv') return exportInventory();
-  if (a === 'csv-orders') {
-    return exportCSV(`orders-${new Date().toISOString().slice(0, 10)}.csv`, [
-      ['Reference', 'Date', 'Type', 'Status', 'Customer', 'Phone', 'Email', 'Company', 'Items', 'Subtotal', 'Discount', 'Shipping', 'Total'],
-      ...ordersFiltered().map(o => [o.ref, fmtDate(o.date), o.type === 'quote' ? 'Quote' : 'Order', STATUS[o.status] || o.status,
-        o.customer?.name, o.customer?.phone, o.customer?.email, o.customer?.company,
-        (o.items || []).map(i => `${i.name} x${i.qty}`).join('; '), o.sub, o.disc, o.ship, o.total]),
-    ]);
+  const t = e.target;
+  if (!t.closest || !t.closest('#admin, #adlg')) return;
+  const g = a => t.closest(`[${a}]`); let el;
+  if ((el = g('data-sec'))) return adShow(el.dataset.sec);
+  if (g('data-store')) { exitAdmin(); route(); return; }
+  if (g('data-logout')) return signOut();
+  if (g('data-go')) { const fn = PENDING; PENDING = null; dlgClose(); return fn && fn(); }
+  if (g('data-close') || t.id === 'adlg') return dlgClose();
+  if ((el = g('data-act'))) { const fn = ACT[el.dataset.act]; if (fn) fn(el.dataset.id, el); }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target;
+  if (!f.dataset || !FORMS[f.dataset.form]) return;
+  e.preventDefault();
+  try {
+    await FORMS[f.dataset.form](Object.fromEntries(new FormData(f)), f.dataset.id || '');
+    if (f.dataset.form === 'pw') f.reset();
+  } catch (x) { toast(x.message || 'Something went wrong'); }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!t.dataset) return;
+  if (t.dataset.status) return setStatus(t.dataset.status, t.value);
+  if (t.dataset.vtoggle) {
+    const v = DB.vouchers.find(x => x.id === t.dataset.vtoggle);
+    if (v) { v.on = t.checked; persist(); toast(`${v.code} ${v.on ? 'enabled' : 'disabled'}`); }
   }
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'adQ') { AD.q = t.value; $('#adTb').innerHTML = prodRows(); }
-  if (t.id === 'oQ') { AD.oq = t.value; $('#oTb').innerHTML = orderRows(); $('#oCount').textContent = `${ordersFiltered().length} order(s)`; }
-  if (t.id === 'iQ') { AD.iq = t.value; $('#iTb').innerHTML = invRows(); }
-  if (t.id === 'pkUrl') { PK.val = t.value.trim(); PK.blob = null; pkPrev(PK.val ? imgTag(PK.val, '', false) : ''); }
+  if (!t.hasAttribute || !t.hasAttribute('data-filter')) return;
+  const q = t.value.trim().toLowerCase();
+  $$('#admin [data-q]').forEach(r => { r.hidden = !!q && !r.dataset.q.includes(q); });
 });
-document.addEventListener('change', e => {
-  const t = e.target;
-  if (t.id === 'adCat') { AD.cat = t.value; $('#adTb').innerHTML = prodRows(); }
-  if (t.id === 'adF') { AD.f = t.value; $('#adTb').innerHTML = prodRows(); }
-  if (t.id === 'oSt') { AD.ost = t.value; $('#oTb').innerHTML = orderRows(); $('#oCount').textContent = `${ordersFiltered().length} order(s)`; }
-  if (t.id === 'iF') { AD.iF = t.value; $('#iTb').innerHTML = invRows(); }
-  if (t.id === 'pkFile') pkLoad(t.files[0]);
-  if (t.dataset.vis) { const p = find(t.dataset.vis); if (p) { p.hidden = !t.checked; persist(); toast(p.hidden ? 'Hidden from the shop' : 'Visible in the shop'); adShow(AD.sec); } }
-  if (t.dataset.von !== undefined) { const v = DB.vouchers[+t.dataset.von]; if (v) { v.on = t.checked; persist(); } }
-  if (t.dataset.ostat) {
-    const o = DB.orders.find(x => x.ref === t.dataset.ostat);
-    if (o) { setStatus(o, t.value); t.className = `ad-in sm st-${o.status}`; toast('Status updated'); adShow(AD.sec); }
-  }
-});
-/* paste / drop an image into the picker */
-document.addEventListener('paste', e => {
-  if (!$('#adlg').classList.contains('on') || !$('#pk')) return;
-  const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type));
-  if (f) { e.preventDefault(); pkLoad(f); }
-});
-document.addEventListener('dragover', e => { if ($('#pk') && e.target.closest('#pk')) { e.preventDefault(); $('#pkPrev')?.classList.add('drag'); } });
-document.addEventListener('dragleave', () => $('#pkPrev')?.classList.remove('drag'));
-document.addEventListener('drop', e => { if ($('#pk') && e.target.closest('#pk')) { e.preventDefault(); $('#pkPrev')?.classList.remove('drag'); pkLoad(e.dataTransfer.files[0]); } });
-
-/* ---------- Admin shortcut button in the shop header (administrators only) ---------- */
-function ensureAdminBtn() {
-  const box = $('.actions'); if (!box) return;
-  let b = $('#adminBtn');
-  if (!isAdmin()) { if (b) b.remove(); return; }
-  if (!b) {
-    b = document.createElement('button'); b.id = 'adminBtn'; b.className = 'act'; b.type = 'button';
-    b.innerHTML = `<svg class="i" viewBox="0 0 24 24">${ICONS.settings}</svg><span>Back office</span>`;
-    b.onclick = enterAdmin; box.insertBefore(b, box.firstChild);
-  }
-}
-/* An administrator who logs in (or reloads while logged in) goes straight to the back office.
-   Customers stay in the shop. */
-let adAuto = false;
-{
-  const _chrome = renderChrome;
-  renderChrome = function () {
-    _chrome(); ensureAdminBtn();
-    if (!adAuto && isAdmin()) {
-      adAuto = true;
-      if (['', 'login', 'register', 'account'].includes(location.hash.replace(/^#\/?/, '').split('?')[0])) enterAdmin();
-    }
-  };
-}
-window.addEventListener('load', () => setTimeout(ensureAdminBtn, 600));
-
-/* keep the (empty) panel hidden until an administrator opens it */
-{ const a = $('#admin'); if (a && a.hidden) a.style.display = 'none'; }
