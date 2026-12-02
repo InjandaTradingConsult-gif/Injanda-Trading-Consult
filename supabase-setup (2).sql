@@ -1,52 +1,90 @@
 -- ============================================================================
--- Injanda Trading & Consult — FULL DATABASE SETUP (Supabase / PostgreSQL)
--- Generated from the project source (app.js, data.js).
+-- Injanda Trading & Consult — COMPLETE DATABASE SETUP (Supabase / PostgreSQL)
 --
 -- HOW TO USE
 --   Supabase dashboard -> SQL Editor -> New query -> paste this whole file -> Run.
---   Safe to run again: tables use IF NOT EXISTS and seed rows use ON CONFLICT DO NOTHING,
---   so anything you edited in the Admin panel is never overwritten.
+--   Safe to run again: nothing is dropped. Tables and policies are created only if
+--   missing, and seed rows use ON CONFLICT DO NOTHING, so data you changed in the
+--   admin panel is never overwritten.
 --
--- DATA MODEL
---   The app stores every record as  id (text) + data (jsonb).  Four tables:
---     users     one row per account.   data = {id,user,name,email,pass(sha256),role,phone,addr,at}
---     products  one row per product.   data = {id,cat,kind,name,img,desc,spec,sku,price,old,stock,unit,hidden,log,v:2}
---     orders    one row per order/quote. id = order ref (INJ-xxxxxx / QT-xxxxxx).
---               data = {ref,uid,type,date,customer,items,sub,disc,ship,total,code,status}
---     settings  key/value rows:  'store' (shop settings), 'banners' ({list}), 'vouchers' ({list}), 'meta' ({seeded,at})
---   Storage bucket 'product-images' holds photos uploaded from the Admin panel.
+-- WHAT THIS CREATES
+--   1. Tables       users, products, orders, settings (key/value rows)
+--   2. Triggers     updated_at is kept current automatically
+--   3. Indexes      for login, customer order lists, status filters, categories
+--   4. Realtime     every device sees changes immediately
+--   5. Security     grants + row level security policies
+--   6. Storage      bucket "product-images" for product and banner photos
+--   7. Seed data    administrator (123 / 123), store settings, banners, catalogue
+--   8. Checks       row counts and the admin account
+--
+-- DATA MODEL (the app stores each record as id (text) + data (jsonb))
+--   users     data = {id,user,name,email,pass(sha256),role,phone,addr,at}
+--             role = 'admin' or 'customer'
+--   products  data = {id,cat,kind,name,sku,img,desc,spec,price,old,unit,
+--                     stock,hidden,log,v:2}
+--             kind = 'part' or 'service';  stock null = not tracked
+--             log  = last 30 stock movements {t,d,n,by,to}
+--   orders    id = reference (INJ-xxxxxx or QT-xxxxxx)
+--             data = {ref,uid,type,date,customer,items,sub,disc,ship,total,code,status}
+--             type = 'order' or 'quote';  status = new|confirmed|shipped|done|cancelled
+--   settings  rows: 'store' (shop details), 'banners' {list}, 'vouchers' {list},
+--             'meta' {seeded,at}
 -- ============================================================================
 
--- 0) REPAIR: if a table with the same name already exists but has the wrong shape
---    (no "data" column, e.g. left over from an older setup), drop it so it is rebuilt below.
---    Tables that already have the correct shape are left untouched.
-do $$
-declare t text;
-begin
-  foreach t in array array['users','products','orders','settings'] loop
-    if to_regclass('public.' || t) is not null
-       and not exists (select 1 from information_schema.columns
-                       where table_schema='public' and table_name=t and column_name='data') then
-      raise notice 'Rebuilding public.% (wrong structure)', t;
-      execute format('drop table public.%I cascade', t);
-    end if;
-  end loop;
-end $$;
 
 -- 1) TABLES ------------------------------------------------------------------
-create table if not exists public.users    (id text primary key, data jsonb not null, updated_at timestamptz not null default now());
-create table if not exists public.products (id text primary key, data jsonb not null, updated_at timestamptz not null default now());
-create table if not exists public.orders   (id text primary key, data jsonb not null, updated_at timestamptz not null default now());
-create table if not exists public.settings (id text primary key, data jsonb not null, updated_at timestamptz not null default now());
+create table if not exists public.users (
+  id         text primary key,
+  data       jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.products (
+  id         text primary key,
+  data       jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.orders (
+  id         text primary key,
+  data       jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.settings (
+  id         text primary key,
+  data       jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
 
--- 2) INDEXES (the app filters on these JSON fields) --------------------------
-create index if not exists users_login_idx    on public.users    ((data->>'user'));
+
+-- 2) TRIGGERS: keep updated_at current on every change -----------------------
+create or replace function public.touch_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+drop trigger if exists touch_users    on public.users;
+drop trigger if exists touch_products on public.products;
+drop trigger if exists touch_orders   on public.orders;
+drop trigger if exists touch_settings on public.settings;
+create trigger touch_users    before update on public.users    for each row execute function public.touch_updated_at();
+create trigger touch_products before update on public.products for each row execute function public.touch_updated_at();
+create trigger touch_orders   before update on public.orders   for each row execute function public.touch_updated_at();
+create trigger touch_settings before update on public.settings for each row execute function public.touch_updated_at();
+
+
+-- 3) INDEXES (the app filters on these JSON fields) --------------------------
+create index if not exists users_user_idx     on public.users    ((data->>'user'));
 create index if not exists users_email_idx    on public.users    ((data->>'email'));
+create index if not exists users_role_idx     on public.users    ((data->>'role'));
 create index if not exists orders_uid_idx     on public.orders   ((data->>'uid'));
 create index if not exists orders_status_idx  on public.orders   ((data->>'status'));
+create index if not exists orders_date_idx    on public.orders   ((data->>'date'));
 create index if not exists products_cat_idx   on public.products ((data->>'cat'));
+create index if not exists products_kind_idx  on public.products ((data->>'kind'));
 
--- 3) REALTIME (full row on UPDATE/DELETE so every device syncs) --------------
+
+-- 4) REALTIME: full row on UPDATE/DELETE so every device stays in sync -------
 alter table public.users    replica identity full;
 alter table public.products replica identity full;
 alter table public.orders   replica identity full;
@@ -57,37 +95,46 @@ declare t text;
 begin
   foreach t in array array['users','products','orders','settings'] loop
     if not exists (select 1 from pg_publication_tables
-                   where pubname='supabase_realtime' and schemaname='public' and tablename=t) then
+                   where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;
   end loop;
 end $$;
 
--- 4) PERMISSIONS + ROW LEVEL SECURITY ---------------------------------------
+
+-- 5) PERMISSIONS + ROW LEVEL SECURITY ---------------------------------------
+-- The app does its own login (not Supabase Auth), so the anon key is used for
+-- everything. Policies are therefore open. See the security notes in the reply.
 grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on table public.users, public.products, public.orders, public.settings to anon, authenticated;
+grant select, insert, update, delete on table public.users, public.products,
+  public.orders, public.settings to anon, authenticated;
 
 alter table public.users    enable row level security;
 alter table public.products enable row level security;
 alter table public.orders   enable row level security;
 alter table public.settings enable row level security;
 
--- NOTE: open policies, because the app does its own login (not Supabase Auth).
--- Anyone holding the anon key can read/write. Fine for testing; see the notes before going live.
-drop policy if exists "open_all" on public.users;    create policy "open_all" on public.users    for all using (true) with check (true);
-drop policy if exists "open_all" on public.products; create policy "open_all" on public.products for all using (true) with check (true);
-drop policy if exists "open_all" on public.orders;   create policy "open_all" on public.orders   for all using (true) with check (true);
-drop policy if exists "open_all" on public.settings; create policy "open_all" on public.settings for all using (true) with check (true);
+drop policy if exists "open_all" on public.users;     create policy "open_all" on public.users    for all using (true) with check (true);
+drop policy if exists "open_all" on public.products;  create policy "open_all" on public.products for all using (true) with check (true);
+drop policy if exists "open_all" on public.orders;    create policy "open_all" on public.orders   for all using (true) with check (true);
+drop policy if exists "open_all" on public.settings;  create policy "open_all" on public.settings for all using (true) with check (true);
 
--- 5) STORAGE BUCKET for product / banner photos -----------------------------
+
+-- 6) STORAGE: photos uploaded from the admin panel ---------------------------
 insert into storage.buckets (id, name, public) values ('product-images', 'product-images', true)
   on conflict (id) do update set public = true;
-drop policy if exists "pi_read"   on storage.objects; create policy "pi_read"   on storage.objects for select using (bucket_id = 'product-images');
-drop policy if exists "pi_write"  on storage.objects; create policy "pi_write"  on storage.objects for insert with check (bucket_id = 'product-images');
-drop policy if exists "pi_update" on storage.objects; create policy "pi_update" on storage.objects for update using (bucket_id = 'product-images');
-drop policy if exists "pi_delete" on storage.objects; create policy "pi_delete" on storage.objects for delete using (bucket_id = 'product-images');
 
--- 6) SEED DATA ---------------------------------------------------------------
+drop policy if exists "pi_read"   on storage.objects;
+drop policy if exists "pi_write"  on storage.objects;
+drop policy if exists "pi_update" on storage.objects;
+drop policy if exists "pi_delete" on storage.objects;
+create policy "pi_read"   on storage.objects for select using (bucket_id = 'product-images');
+create policy "pi_write"  on storage.objects for insert with check (bucket_id = 'product-images');
+create policy "pi_update" on storage.objects for update using (bucket_id = 'product-images');
+create policy "pi_delete" on storage.objects for delete using (bucket_id = 'product-images');
+
+
+-- 7) SEED DATA ---------------------------------------------------------------
 -- 6a) Administrator account  (login: 123 / password: 123  -> CHANGE IT in Admin > Settings)
 --     pass = SHA-256('injanda::' || password), exactly as app.js computes it.
 insert into public.users (id, data) values
@@ -138,15 +185,24 @@ insert into public.products (id, data) values
  ('c31', $j${"id":"c31","cat":"manufacturing","kind":"service","name":"Maintenance & Overhaul","img":"st","desc":"Repair, maintenance and overhaul worldwide: stitchers (KBA, MAN, Tolerans) at your site or at our Frankenthal premises, folders, printing units, blanket washing systems (OxyDry, Elletra, Baldwin, Rotoclean) and ink pumps (Betz, Lincoln).","spec":{"Assemblies":"Stitchers, folders, printing units, washing systems, ink pumps"},"sku":"C31","price":0,"old":0,"stock":null,"unit":"","hidden":false,"v":2}$j$::jsonb)
 on conflict (id) do nothing;
 
--- 7) CHECK -------------------------------------------------------------------
-select 'users' as tbl, count(*) from public.users
+
+-- 8) CHECK -------------------------------------------------------------------
+select 'users' as table_name, count(*) as rows from public.users
 union all select 'products', count(*) from public.products
 union all select 'orders',   count(*) from public.orders
 union all select 'settings', count(*) from public.settings;
 
--- 8) Tell the API (PostgREST) to reload the table structure, otherwise the website
+-- The administrator account must exist and be an admin (login: 123 / 123)
+select id, data->>'user' as login, data->>'role' as role
+from public.users where id = 'u-inj-admin';
+
+-- 9) Tell the API (PostgREST) to reload the table structure, otherwise the website
 --    may keep seeing the old columns ("column products.data does not exist").
 notify pgrst, 'reload schema';
 
--- OPTIONAL: wipe everything and start over (run BEFORE the seed part)
+-- ============================================================================
+-- OPTIONAL: wipe everything and start over. Run this block by itself, then run
+-- the whole file again. Removes all shop data, including orders and customers.
+-- ----------------------------------------------------------------------------
 -- truncate public.orders, public.products, public.settings, public.users;
+-- ============================================================================
